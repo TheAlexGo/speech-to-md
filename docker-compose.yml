@@ -1,0 +1,72 @@
+services:
+  # ────────────────────────────────────────────────────────────────────────────
+  # API (CPU): FastAPI + faster-whisper/ffmpeg
+  # ────────────────────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    command: uvicorn app.main:app --host 0.0.0.0 --port 5000 --reload
+    env_file: [ .env.worker ]
+    volumes:
+      - ./worker:/srv
+      - ./data:/data
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Next.js dev-сервер (горячая перезагрузка, node_modules в контейнере)
+  # ────────────────────────────────────────────────────────────────────────────
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    command: npm run dev
+    ports: ["3000:3000"]
+    env_file: [.env.web]
+    volumes:
+      - ./web:/app
+      - /app/node_modules
+      - ./data:/data
+    depends_on: [api]
+
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # MinIO (опционально): локальный S3 для хранения исходников/результатов
+  # ────────────────────────────────────────────────────────────────────────────
+  minio:
+    image: quay.io/minio/minio:RELEASE.2024-08-17T01-24-54Z
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    env_file:
+      - .env.minio
+    volumes:
+      - minio_data:/data
+    profiles: ["storage"]
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Postgres + pgAdmin (опционально), если хотите хранить метаданные в БД
+  # ────────────────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    env_file:
+      - .env.db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    profiles: ["db"]
+
+  pgadmin:
+    image: dpage/pgadmin4:8.11
+    env_file:
+      - .env.pgadmin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    profiles: ["db"]
+
+volumes:
+  minio_data:
+  pg_data:
